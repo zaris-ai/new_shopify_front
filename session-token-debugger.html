@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Session Token Debug Tool</title>
+    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f6f6f7;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #212b36;
+            border-bottom: 2px solid #5c6ac4;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f9fafb;
+            border-radius: 4px;
+            border-left: 4px solid #5c6ac4;
+        }
+        .status {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-weight: 600;
+            font-size: 14px;
+            margin-left: 10px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        button {
+            background: #5c6ac4;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            font-size: 14px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #4c59b3;
+        }
+        .code {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .log {
+            margin-top: 10px;
+            padding: 10px;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 12px;
+        }
+        .log-entry {
+            padding: 4px 0;
+            border-bottom: 1px solid #f0f0f0;
+        }
+        .log-entry.success { color: #155724; }
+        .log-entry.error { color: #721c24; }
+        .log-entry.info { color: #004085; }
+        .log-entry.warning { color: #856404; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        th, td {
+            text-align: left;
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f4f6f8;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Shopify App Bridge v4 - Session Token Debug Tool</h1>
+        
+        <div class="section">
+            <h2>Environment Status</h2>
+            <table>
+                <tr>
+                    <th>Check</th>
+                    <th>Status</th>
+                    <th>Value</th>
+                </tr>
+                <tr>
+                    <td>App Bridge Loaded</td>
+                    <td><span id="status-appbridge" class="status">Checking...</span></td>
+                    <td id="value-appbridge">-</td>
+                </tr>
+                <tr>
+                    <td>Shop Parameter</td>
+                    <td><span id="status-shop" class="status">Checking...</span></td>
+                    <td id="value-shop">-</td>
+                </tr>
+                <tr>
+                    <td>Host Parameter</td>
+                    <td><span id="status-host" class="status">Checking...</span></td>
+                    <td id="value-host">-</td>
+                </tr>
+                <tr>
+                    <td>idToken Method</td>
+                    <td><span id="status-idtoken" class="status">Checking...</span></td>
+                    <td id="value-idtoken">-</td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2>Session Token Testing</h2>
+            <button onclick="testGetToken()">🔑 Get Session Token</button>
+            <button onclick="testTokenDecoding()">🔍 Decode Token</button>
+            <button onclick="testAPIRequest()">📡 Test API Request</button>
+            <button onclick="clearLogs()">🧹 Clear Logs</button>
+            <div id="logs" class="log"></div>
+        </div>
+
+        <div class="section">
+            <h2>Token Details</h2>
+            <table id="token-details">
+                <tr>
+                    <th>Field</th>
+                    <th>Value</th>
+                </tr>
+                <tr><td colspan="2"><em>Get a token first...</em></td></tr>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2>Quick Fix Guide</h2>
+            <div style="line-height: 1.8;">
+                <p><strong>❌ App Bridge not detected:</strong> Make sure you access this page with ?shop=your-store.myshopify.com&host=...</p>
+                <p><strong>❌ No idToken method:</strong> App Bridge script failed to load. Check your internet connection.</p>
+                <p><strong>❌ Token is null/undefined:</strong> App needs to be embedded in Shopify Admin iframe.</p>
+                <p><strong>❌ Invalid JWT format:</strong> Token should have 3 parts separated by dots (header.payload.signature).</p>
+                <p><strong>✅ All green:</strong> Your App Bridge v4 session token setup is working correctly!</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentToken = null;
+        
+        // Initialize checks
+        window.addEventListener('load', () => {
+            setTimeout(checkEnvironment, 100);
+        });
+
+        function log(message, type = 'info') {
+            const logs = document.getElementById('logs');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            const timestamp = new Date().toLocaleTimeString();
+            entry.textContent = `[${timestamp}] ${message}`;
+            logs.insertBefore(entry, logs.firstChild);
+        }
+
+        function updateStatus(id, status, value = '') {
+            const statusEl = document.getElementById(`status-${id}`);
+            const valueEl = document.getElementById(`value-${id}`);
+            
+            statusEl.className = 'status ' + status;
+            statusEl.textContent = status === 'success' ? '✅ OK' : (status === 'error' ? '❌ Failed' : '⚠️ Warning');
+            
+            if (valueEl) valueEl.textContent = value || '-';
+        }
+
+        function checkEnvironment() {
+            log('🔍 Checking environment...', 'info');
+
+            // Check App Bridge
+            if (typeof window.shopify !== 'undefined') {
+                updateStatus('appbridge', 'success', 'Loaded');
+                log('✅ App Bridge v4 detected', 'success');
+            } else {
+                updateStatus('appbridge', 'error', 'Not found');
+                log('❌ App Bridge not detected. Include CDN script in HTML.', 'error');
+                return;
+            }
+
+            // Check URL parameters
+            const params = new URLSearchParams(window.location.search);
+            const shop = params.get('shop');
+            const host = params.get('host');
+
+            if (shop) {
+                updateStatus('shop', 'success', shop);
+                log(`✅ Shop parameter: ${shop}`, 'success');
+            } else {
+                updateStatus('shop', 'error', 'Missing');
+                log('❌ Missing shop parameter. Add ?shop=your-store.myshopify.com to URL.', 'error');
+            }
+
+            if (host) {
+                updateStatus('host', 'success', host.substring(0, 30) + '...');
+                log('✅ Host parameter present', 'success');
+            } else {
+                updateStatus('host', 'error', 'Missing');
+                log('❌ Missing host parameter. This is normally added by Shopify Admin.', 'error');
+            }
+
+            // Check idToken method
+            if (typeof window.shopify.idToken === 'function') {
+                updateStatus('idtoken', 'success', 'Available');
+                log('✅ idToken method is available', 'success');
+            } else {
+                updateStatus('idtoken', 'error', 'Not a function');
+                log(`❌ idToken is not a function. Type: ${typeof window.shopify.idToken}`, 'error');
+            }
+
+            log('📊 Environment check complete', 'info');
+        }
+
+        async function testGetToken() {
+            log('🔑 Requesting session token from App Bridge...', 'info');
+
+            if (!window.shopify) {
+                log('❌ App Bridge not available', 'error');
+                return;
+            }
+
+            if (typeof window.shopify.idToken !== 'function') {
+                log('❌ idToken method not available', 'error');
+                return;
+            }
+
+            try {
+                const tokenPromise = window.shopify.idToken();
+                const timeoutPromise = new Promise((_, reject) => 
+                    setTimeout(() => reject(new Error('Timeout after 5 seconds')), 5000)
+                );
+
+                const token = await Promise.race([tokenPromise, timeoutPromise]);
+
+                if (token && typeof token === 'string') {
+                    currentToken = token;
+                    const parts = token.split('.');
+                    
+                    if (parts.length === 3) {
+                        log(`✅ Session token retrieved (length: ${token.length})`, 'success');
+                        log(`   Token preview: ${token.substring(0, 50)}...${token.substring(token.length - 20)}`, 'info');
+                        displayTokenDetails(token);
+                    } else {
+                        log(`⚠️ Token doesn't look like a JWT. Parts: ${parts.length}`, 'warning');
+                        log(`   Token: ${token}`, 'warning');
+                    }
+                } else {
+                    log(`❌ Token is invalid. Type: ${typeof token}, Value: ${token}`, 'error');
+                }
+            } catch (error) {
+                log(`❌ Failed to get session token: ${error.message}`, 'error');
+                console.error('Error details:', error);
+            }
+        }
+
+        function displayTokenDetails(token) {
+            try {
+                const parts = token.split('.');
+                const payload = JSON.parse(atob(parts[1]));
+                
+                const table = document.getElementById('token-details');
+                table.innerHTML = `
+                    <tr><th>Field</th><th>Value</th></tr>
+                    <tr><td>Issuer (iss)</td><td>${payload.iss || '-'}</td></tr>
+                    <tr><td>Destination (dest)</td><td>${payload.dest || '-'}</td></tr>
+                    <tr><td>Audience (aud)</td><td>${payload.aud || '-'}</td></tr>
+                    <tr><td>Subject (sub)</td><td>${payload.sub || '-'}</td></tr>
+                    <tr><td>Issued At (iat)</td><td>${new Date(payload.iat * 1000).toLocaleString()}</td></tr>
+                    <tr><td>Expires (exp)</td><td>${new Date(payload.exp * 1000).toLocaleString()}</td></tr>
+                    <tr><td>Not Before (nbf)</td><td>${new Date(payload.nbf * 1000).toLocaleString()}</td></tr>
+                    <tr><td>Token ID (jti)</td><td>${payload.jti || '-'}</td></tr>
+                `;
+                
+                log('📋 Token details displayed', 'info');
+            } catch (error) {
+                log(`❌ Failed to decode token: ${error.message}`, 'error');
+            }
+        }
+
+        function testTokenDecoding() {
+            if (!currentToken) {
+                log('⚠️ No token available. Get a token first.', 'warning');
+                return;
+            }
+
+            log('🔍 Decoding token...', 'info');
+
+            try {
+                const parts = currentToken.split('.');
+                
+                if (parts.length !== 3) {
+                    log(`❌ Invalid JWT format. Expected 3 parts, got ${parts.length}`, 'error');
+                    return;
+                }
+
+                // Decode header
+                const header = JSON.parse(atob(parts[0]));
+                log(`   Header: ${JSON.stringify(header)}`, 'info');
+
+                // Decode payload
+                const payload = JSON.parse(atob(parts[1]));
+                log(`   Payload: ${JSON.stringify(payload, null, 2)}`, 'info');
+
+                // Check expiration
+                const now = Math.floor(Date.now() / 1000);
+                const exp = payload.exp;
+                const timeLeft = exp - now;
+
+                if (timeLeft > 0) {
+                    log(`✅ Token valid for ${timeLeft} more seconds`, 'success');
+                } else {
+                    log(`❌ Token expired ${-timeLeft} seconds ago`, 'error');
+                }
+
+                // Validate shop
+                const dest = payload.dest || '';
+                const shop = dest.replace('https://', '');
+                log(`   Shop domain: ${shop}`, 'info');
+
+                log('✅ Token decoded successfully', 'success');
+            } catch (error) {
+                log(`❌ Failed to decode token: ${error.message}`, 'error');
+            }
+        }
+
+        async function testAPIRequest() {
+            if (!currentToken) {
+                log('⚠️ No token available. Get a token first.', 'warning');
+                return;
+            }
+
+            log('📡 Testing API request with session token...', 'info');
+
+            const apiUrl = prompt('Enter API endpoint (e.g., https://api.arkaanalyzer.com/api/analytics/store/sales):', 
+                                  'https://api.arkaanalyzer.com/api/analytics/store/sales');
+            
+            if (!apiUrl) {
+                log('❌ API request cancelled', 'warning');
+                return;
+            }
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${currentToken}`,
+                        'Content-Type': 'application/json',
+                    }
+                });
+
+                log(`   Response status: ${response.status} ${response.statusText}`, 
+                    response.ok ? 'success' : 'error');
+
+                const contentType = response.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                    const data = await response.json();
+                    log(`   Response data: ${JSON.stringify(data).substring(0, 200)}...`, 'info');
+                } else {
+                    const text = await response.text();
+                    log(`   Response text: ${text.substring(0, 200)}...`, 'info');
+                }
+
+                if (response.ok) {
+                    log('✅ API request successful!', 'success');
+                } else {
+                    log(`❌ API request failed with status ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log(`❌ API request error: ${error.message}`, 'error');
+            }
+        }
+
+        function clearLogs() {
+            document.getElementById('logs').innerHTML = '';
+            log('🧹 Logs cleared', 'info');
+        }
+    </script>
+</body>
+</html>
